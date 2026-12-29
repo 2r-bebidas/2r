@@ -2659,6 +2659,96 @@
             if (o.status !== 'PRONTO_ENTREGA') return showToast(`Pedido ${o.id} está com status: ${o.status}.`, 'warning');
             openDeliveryConfirm(o.id);
         }
+
+        function openDeliveryConfirm(orderId) {
+            const o = state.orders.find(x => x.id === orderId);
+            if (!o) return;
+            const c = getCustomer(o.customerId);
+            openModal(`Confirmar Entrega — ${o.id}`, `
+                <div class="space-y-3">
+                    <p class="text-sm text-slate-700">Confirmar retirada do pedido <strong>${o.id}</strong> para <strong>${c.name}</strong>?</p>
+                    <div class="bg-slate-50 border rounded-xl p-3 space-y-1 text-xs">
+                        ${o.items.map(i => `<p>• ${i.qty}x ${i.unitName} — ${getProduct(i.productId).name}</p>`).join('')}
+                    </div>
+                    <p class="text-xs text-emerald-700 font-bold"><i class="fa-solid fa-boxes-stacked mr-1"></i>Ao confirmar, o estoque será baixado automaticamente.</p>
+                </div>
+            `, `
+                <button onclick="closeModal()" class="px-4 py-2 rounded-lg bg-slate-200 text-sm font-semibold">Cancelar</button>
+                <button onclick="confirmDelivery('${o.id}')" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black">Confirmar & Baixar Estoque</button>
+            `, 'max-w-md');
+        }
+
+        function confirmDelivery(orderId) {
+            const o = state.orders.find(x => x.id === orderId);
+            if (!o) return;
+            o.items.forEach(i => {
+                const p = state.products.find(x => x.id === i.productId);
+                if (p) {
+                    const deduct = (Number(i.qty) || 0) * (Number(i.factor) || 1);
+                    p.stockBase = Math.max(0, (Number(p.stockBase) || 0) - deduct);
+                }
+            });
+            o.status = 'ENTREGUE';
+            addAudit('ENTREGA_CONFIRMADA', `Pedido ${o.id} entregue e estoque baixado automaticamente.`);
+            saveState();
+            closeModal();
+            showToast(`Pedido ${o.id} entregue com sucesso! Estoque atualizado.`, 'success');
+            renderApp();
+        }
+
+        function renderClientes(container) {
+            const canManage = state.currentRole === 'ADMIN' || state.currentRole === 'GERENTE';
+            container.innerHTML = `
+                <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden fade-in">
+                    <div class="px-5 py-4 border-b bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="font-bold text-sm text-brand-dark">Clientes Compradores (${state.customers.length})</h3>
+                            <p class="text-[11px] text-slate-500">Limite de fiado, saldo devedor e senha de acesso do cliente.</p>
+                        </div>
+                        ${canManage ? `<button onclick="openNewCustomerModal()" class="px-3 py-2 rounded-xl bg-brand-yellow hover:bg-brand-yellowHover text-black font-black text-xs">+ Novo Cliente</button>` : ''}
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-slate-100 text-xs uppercase text-slate-500">
+                                <tr>
+                                    <th class="px-4 py-3">Cliente / CPF-CNPJ</th>
+                                    <th class="px-4 py-3">Telefone / Bairro</th>
+                                    <th class="px-4 py-3">Vendedor</th>
+                                    <th class="px-4 py-3 text-right">Limite</th>
+                                    <th class="px-4 py-3 text-right">Devedor</th>
+                                    <th class="px-4 py-3 text-right">${canManage ? 'Ações' : ''}</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y">
+                                ${state.customers.map(c => `
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3">
+                                            <p class="font-bold text-brand-dark">${c.name}</p>
+                                            <p class="text-[11px] text-slate-400">${c.doc} • ${c.type}</p>
+                                        </td>
+                                        <td class="px-4 py-3 text-xs text-slate-600">
+                                            <p>${c.phone}</p>
+                                            <p class="text-slate-400">${c.neighborhood}</p>
+                                        </td>
+                                        <td class="px-4 py-3 text-xs font-semibold">${getSeller(c.sellerId).name}</td>
+                                        <td class="px-4 py-3 text-right font-bold">${fmtBRL(c.creditLimit)}</td>
+                                        <td class="px-4 py-3 text-right font-black ${c.debt > 0 ? 'text-red-600' : 'text-emerald-600'}">${fmtBRL(c.debt)}</td>
+                                        <td class="px-4 py-3 text-right whitespace-nowrap">
+                                            ${canManage ? `
+                                                <button onclick="openEditCustomerModal('${c.id}')" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-brand-yellow text-xs font-bold text-slate-800 transition">
+                                                    <i class="fa-solid fa-pen-to-square mr-1"></i>Editar
+                                                </button>
+                                            ` : ''}
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        }
+
         function openNewCustomerModal() {
             openModal('Novo Cliente', `
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
